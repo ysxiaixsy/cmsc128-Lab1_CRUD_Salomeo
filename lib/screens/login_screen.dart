@@ -51,7 +51,7 @@ class _LoginScreenState extends State<LoginScreen> {
       TextInput.finishAutofillContext();
 
       // No Navigator.push here. AuthGate hears the new user from
-      // authStateChanges() and replaces this screen with ProfileScreen.
+      // authStateChanges() and replaces this screen with the task list.
     } catch (error) {
       if (!mounted) return;
       setState(() {

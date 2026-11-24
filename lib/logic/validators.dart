@@ -1,4 +1,4 @@
-/// Form checks for the account screens.
+/// Form checks for every form in the app: tasks, shared lists, and accounts.
 ///
 /// Every function here is PURE: it takes what the user typed and returns null
 /// (valid) or the message to show under the field. No Flutter, no Firebase,
@@ -91,6 +91,19 @@ String? validateExistingPassword(String? value) {
 String? validatePasswordConfirmation(String? value, String password) {
   if (value == null || value.isEmpty) return 'Re-type your password';
   if (value != password) return 'Passwords do not match';
+  return null;
+}
+
+const int kMaxTaskTitleLength = 100;
+
+/// For a task's title. It used to be written inline in the task form; here it
+/// is tested, and the same limit is enforced again by firestore.rules.
+String? validateTaskTitle(String? value) {
+  final title = value?.trim() ?? '';
+  if (title.isEmpty) return 'Title is required';
+  if (title.length > kMaxTaskTitleLength) {
+    return 'Keep the title under $kMaxTaskTitleLength characters';
+  }
   return null;
 }
 

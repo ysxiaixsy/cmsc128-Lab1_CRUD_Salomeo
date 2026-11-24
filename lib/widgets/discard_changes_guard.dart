@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'feedback.dart';
+
 /// Wraps an edit screen so that leaving it with unsaved edits asks first,
 /// instead of silently throwing the edits away.
 ///
@@ -26,7 +28,7 @@ class DiscardChangesGuard extends StatelessWidget {
       onPopInvokedWithResult: (didPop, result) async {
         if (didPop) return;
         final discard = await showDiscardChangesDialog(context);
-        if (discard == true && context.mounted) Navigator.pop(context);
+        if (discard && context.mounted) Navigator.pop(context);
       },
       child: child,
     );
@@ -34,25 +36,12 @@ class DiscardChangesGuard extends StatelessWidget {
 }
 
 /// Returns true only if the user explicitly chose Discard.
-Future<bool?> showDiscardChangesDialog(BuildContext context) {
-  return showDialog<bool>(
-    context: context,
-    builder: (dialogContext) => AlertDialog(
-      title: const Text('Discard changes?'),
-      content: const Text('Your edits have not been saved.'),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(dialogContext, false),
-          child: const Text('Keep editing'),
-        ),
-        FilledButton(
-          style: FilledButton.styleFrom(
-            backgroundColor: Theme.of(context).colorScheme.error,
-          ),
-          onPressed: () => Navigator.pop(dialogContext, true),
-          child: const Text('Discard'),
-        ),
-      ],
-    ),
+Future<bool> showDiscardChangesDialog(BuildContext context) {
+  return confirmAction(
+    context,
+    title: 'Discard changes?',
+    message: 'Your edits have not been saved.',
+    confirmLabel: 'Discard',
+    cancelLabel: 'Keep editing',
   );
 }

@@ -6,6 +6,8 @@ import '../logic/validators.dart';
 import '../services/auth_service.dart';
 import '../services/user_service.dart';
 import '../widgets/error_banner.dart';
+import '../widgets/feedback.dart';
+import '../widgets/layout.dart';
 import '../widgets/password_field.dart';
 import '../widgets/submit_button.dart';
 
@@ -67,15 +69,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
         } catch (_) {}
       }
 
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            nameSaved
-                ? 'Welcome, $name! Your account is ready.'
-                : 'Account created, but your name was not saved. '
-                    'You can set it on your profile.',
-          ),
-        ),
+      messenger.showMessage(
+        nameSaved
+            ? 'Welcome, $name! Your account is ready.'
+            : 'Account created, but your name was not saved. '
+                'You can set it on your profile.',
       );
     } catch (error) {
       // The account was NOT created (email taken, no internet, ...), so this
@@ -97,7 +95,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
           child: Form(
             key: _formKey,
             child: ListView(
-              padding: const EdgeInsets.all(20),
+              padding: readablePadding(context),
               children: [
                 TextFormField(
                   controller: _nameController,

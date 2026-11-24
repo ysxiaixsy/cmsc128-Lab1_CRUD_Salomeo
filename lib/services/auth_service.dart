@@ -34,8 +34,8 @@ class AuthService {
   ///
   /// Two network calls, in this order, because a display name needs an account
   /// to belong to. Firebase signs the new user in as soon as the first call
-  /// succeeds, so AuthGate may already be showing ProfileScreen while the name
-  /// is still being saved.
+  /// succeeds, so AuthGate may already be showing the task list while the
+  /// name is still being saved.
   ///
   /// Returns false if the account was created but the name could not be
   /// saved. The account is still usable, and the name can be set from the

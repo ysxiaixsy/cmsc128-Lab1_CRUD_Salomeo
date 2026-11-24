@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 
 import '../logic/account_labels.dart';
+import '../logic/data_errors.dart';
 import '../logic/validators.dart';
 import '../models/task_list.dart';
 import '../models/user_profile.dart';
 import '../services/list_service.dart';
 import '../services/user_service.dart';
 import '../widgets/error_banner.dart';
+import '../widgets/feedback.dart';
+import '../widgets/layout.dart';
 import '../widgets/submit_button.dart';
 
 /// Who is in a shared list. The owner can add people by email, remove them,
@@ -57,12 +60,6 @@ class _MembersScreenState extends State<MembersScreen> {
     super.dispose();
   }
 
-  void _snack(String message) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
-  }
-
   void _fail(String message) {
     if (!mounted) return;
     setState(() {
@@ -90,40 +87,52 @@ class _MembersScreenState extends State<MembersScreen> {
       if (list.memberIds.contains(memberUid)) {
         return _fail('$email is already a member.');
       }
+      if (list.memberIds.length >= TaskList.maxMembers) {
+        return _fail('A list can have at most ${TaskList.maxMembers} members.');
+      }
 
       await _lists.addMember(list.id, memberUid);
       if (!mounted) return;
       _emailController.clear();
       setState(() => _busy = false);
-      _snack('Added $email. They can see this list now.');
+      ScaffoldMessenger.of(context)
+          .showMessage('Added $email. They can see this list now.');
     } catch (error) {
-      _fail('Could not add that person: $error');
+      _fail('Could not add that person. ${dataErrorMessage(error)}');
     }
   }
 
   Future<void> _removeMember(TaskList list, UserProfile member) async {
-    final confirmed = await _confirm(
+    final confirmed = await confirmAction(
+      context,
       title: 'Remove ${member.label}?',
       message: 'They lose access to "${list.name}" and its tasks immediately.',
-      action: 'Remove',
+      confirmLabel: 'Remove',
+      icon: Icons.person_remove_outlined,
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
     try {
       await _lists.removeMember(list.id, member.uid);
-      _snack('Removed ${member.label}');
+      messenger.showMessage('Removed ${member.label}');
     } catch (error) {
-      _snack('Could not remove: $error');
+      messenger.showMessage(
+        'Could not remove ${member.label}. ${dataErrorMessage(error)}',
+        isError: true,
+      );
     }
   }
 
   Future<void> _deleteList(TaskList list) async {
-    final confirmed = await _confirm(
+    final confirmed = await confirmAction(
+      context,
       title: 'Delete "${list.name}"?',
       message: 'The list and all of its tasks are deleted for every member. '
           'This cannot be undone.',
-      action: 'Delete list',
+      confirmLabel: 'Delete list',
+      icon: Icons.delete_forever_outlined,
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     setState(() => _busy = true);
     try {
       await _lists.deleteList(list.id);
@@ -133,36 +142,11 @@ class _MembersScreenState extends State<MembersScreen> {
     } catch (error) {
       if (!mounted) return;
       setState(() => _busy = false);
-      _snack('Could not delete the list: $error');
+      ScaffoldMessenger.of(context).showMessage(
+        'Could not delete the list. ${dataErrorMessage(error)}',
+        isError: true,
+      );
     }
-  }
-
-  /// A confirmation dialog; true only if the user chose [action].
-  Future<bool?> _confirm({
-    required String title,
-    required String message,
-    required String action,
-  }) {
-    return showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(title),
-        content: Text(message),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(context).colorScheme.error,
-            ),
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: Text(action),
-          ),
-        ],
-      ),
-    );
   }
 
   @override
@@ -196,7 +180,7 @@ class _MembersScreenState extends State<MembersScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Members')),
       body: ListView(
-        padding: const EdgeInsets.all(20),
+        padding: readablePadding(context),
         children: [
           Text(list.name, style: theme.textTheme.headlineSmall),
           const SizedBox(height: 4),

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../services/auth_service.dart';
 import '../services/user_service.dart';
+import '../widgets/feedback.dart';
 import 'home_screen.dart';
 import 'login_screen.dart';
 
@@ -85,11 +86,7 @@ class _AuthGateState extends State<AuthGate> {
 
     final signedOut = await _auth.refreshUser();
     if (signedOut) {
-      messenger.showSnackBar(
-        const SnackBar(
-          content: Text('Your sign-in details changed. Please sign in again.'),
-        ),
-      );
+      messenger.showMessage('Your sign-in details changed. Please sign in again.');
     }
   }
 

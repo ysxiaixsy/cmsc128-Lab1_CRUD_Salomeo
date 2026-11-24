@@ -112,6 +112,22 @@ void main() {
     });
   });
 
+  group('validateTaskTitle', () {
+    test('requires a non-blank title', () {
+      expect(validateTaskTitle(null), 'Title is required');
+      expect(validateTaskTitle('   '), 'Title is required');
+    });
+
+    test('limits the length, the same limit the rules enforce', () {
+      expect(validateTaskTitle('a' * kMaxTaskTitleLength), isNull);
+      expect(validateTaskTitle('a' * (kMaxTaskTitleLength + 1)), isNotNull);
+    });
+
+    test('ignores surrounding spaces when measuring', () {
+      expect(validateTaskTitle('  Lab report  '), isNull);
+    });
+  });
+
   group('validateListName', () {
     test('requires a non-blank name', () {
       expect(validateListName(''), 'Give the list a name');

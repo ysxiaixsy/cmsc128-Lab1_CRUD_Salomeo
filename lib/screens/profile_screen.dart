@@ -5,6 +5,8 @@ import 'package:intl/intl.dart';
 import '../logic/account_labels.dart';
 import '../services/auth_service.dart';
 import '../theme.dart';
+import '../widgets/feedback.dart';
+import '../widgets/layout.dart';
 import 'change_email_screen.dart';
 import 'change_password_screen.dart';
 import 'edit_name_screen.dart';
@@ -39,11 +41,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
     final signedOut = await _auth.refreshUser();
     if (signedOut) {
-      messenger.showSnackBar(
-        const SnackBar(
-          content: Text('Your sign-in details changed. Please sign in again.'),
-        ),
-      );
+      messenger.showMessage('Your sign-in details changed. Please sign in again.');
     }
   }
 
@@ -51,9 +49,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final messenger = ScaffoldMessenger.of(context);
     await _auth.signOut();
     // AuthGate now swaps in the sign-in screen.
-    messenger.showSnackBar(
-      const SnackBar(content: Text('You have been logged out.')),
-    );
+    messenger.showMessage('You have been logged out.');
   }
 
   /// Opens an edit screen. If it saved something, it pops with a success
@@ -64,9 +60,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       MaterialPageRoute(builder: (_) => screen),
     );
     if (!mounted || message == null) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(context).showMessage(message);
   }
 
   @override
@@ -102,7 +96,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         child: ListView(
           // Lets pull-to-refresh work even when the content fits on screen.
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(16, 24, 16, 32),
+          padding: readablePadding(context, side: 16, top: 24, bottom: 32),
           children: [
             // ------------------------------------------------ greeting ---
             Center(
