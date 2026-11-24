@@ -30,6 +30,14 @@ it as an installable Android app and a hosted web app.
 
 It needs only an internet connection. It doesn't depend on my laptop.
 
+The file is a universal release build (about 55 MB, Android 7.0 and newer),
+signed with this project's own upload key (`CN=JP Salomeo, OU=CMSC 128`),
+which `apksigner verify --print-certs` shows. Built with:
+
+```bash
+flutter build apk --release
+```
+
 **2. Open the hosted web app.** It works from any browser, on any network:
 **https://jp-todo.web.app**
 
