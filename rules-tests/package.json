@@ -1,10 +1,11 @@
 {
   "name": "my-tasks-rules-tests",
   "private": true,
-  "description": "Automated tests for firestore.rules, run against the local Firestore emulator.",
+  "description": "Automated tests and a pentest for firestore.rules, run against the local Firestore emulator.",
   "type": "module",
   "scripts": {
-    "test": "node --test --test-concurrency=1"
+    "test": "node --test --test-concurrency=1",
+    "pentest": "node pentest/attack.js"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^6.0.0",
