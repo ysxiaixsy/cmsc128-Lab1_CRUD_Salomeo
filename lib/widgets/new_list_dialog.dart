@@ -53,6 +53,9 @@ class _NewListDialogState extends State<_NewListDialog> {
             labelText: 'List name',
             hintText: "e.g. JP's Group List",
             helperText: 'You can add members after creating it',
+            // Room for two lines: next to the character counter, one line
+            // cut the hint off mid-word in this narrow dialog.
+            helperMaxLines: 2,
           ),
         ),
       ),

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 
+import '../logic/formatters.dart';
 import '../models/task.dart';
 import '../theme.dart';
 
@@ -26,7 +26,7 @@ class TaskTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final dueText = DateFormat('MMM d, y  h:mm a').format(task.dueDate);
+    final dueText = formatDueDate(task.dueDate);
 
     return Card(
       child: InkWell(
@@ -39,19 +39,26 @@ class TaskTile extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  Checkbox(
-                    value: task.isDone,
-                    onChanged: (v) => onToggleDone(v ?? false),
+                  // A bare checkbox is read out by screen readers as just
+                  // "checkbox". The label says which task it ticks.
+                  Semantics(
+                    label: 'Done: ${task.title}',
+                    child: Checkbox(
+                      value: task.isDone,
+                      onChanged: (v) => onToggleDone(v ?? false),
+                    ),
                   ),
                   Expanded(
                     child: Text(
                       task.title,
                       style: theme.textTheme.titleMedium?.copyWith(
-                        // The visual signal for a completed task.
+                        // The visual signal for a completed task. The strike-
+                        // through carries the meaning, so the text stays
+                        // readable: Lab 3's disabledColor was only 2.6:1.
                         decoration:
                             task.isDone ? TextDecoration.lineThrough : null,
                         color: task.isDone
-                            ? theme.disabledColor
+                            ? theme.colorScheme.onSurfaceVariant
                             : theme.textTheme.titleMedium?.color,
                       ),
                     ),

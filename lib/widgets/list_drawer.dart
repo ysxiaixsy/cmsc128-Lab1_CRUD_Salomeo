@@ -76,7 +76,7 @@ class ListDrawer extends StatelessWidget {
               ListTile(
                 leading: const Icon(Icons.group_outlined),
                 title: Text(list.name),
-                subtitle: Text(_memberCount(list)),
+                subtitle: Text(list.membersLabel),
                 selected: currentListId == list.id,
                 onTap: () => onSelect(list),
               ),
@@ -93,7 +93,7 @@ class ListDrawer extends StatelessWidget {
               ListTile(
                 leading: const Icon(Icons.groups_outlined),
                 title: Text(list.name),
-                subtitle: Text(_memberCount(list)),
+                subtitle: Text(list.membersLabel),
                 selected: currentListId == list.id,
                 onTap: () => onSelect(list),
               ),
@@ -113,11 +113,6 @@ class ListDrawer extends StatelessWidget {
         ),
       ),
     );
-  }
-
-  static String _memberCount(TaskList list) {
-    final n = list.memberIds.length;
-    return n == 1 ? 'Just you' : '$n members';
   }
 }
 

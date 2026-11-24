@@ -5,6 +5,7 @@ import '../logic/validators.dart';
 import '../services/auth_service.dart';
 import '../widgets/discard_changes_guard.dart';
 import '../widgets/error_banner.dart';
+import '../widgets/layout.dart';
 import '../widgets/password_field.dart';
 import '../widgets/submit_button.dart';
 
@@ -72,7 +73,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
             key: _formKey,
             onChanged: () => setState(() {}),
             child: ListView(
-              padding: const EdgeInsets.all(20),
+              padding: readablePadding(context),
               children: [
                 Text(
                   'Other phones signed in to this account will have to sign '

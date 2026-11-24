@@ -4,6 +4,7 @@ import '../logic/auth_errors.dart';
 import '../logic/validators.dart';
 import '../services/auth_service.dart';
 import '../widgets/error_banner.dart';
+import '../widgets/layout.dart';
 import '../widgets/submit_button.dart';
 
 /// Password recovery, step 1: ask Firebase to email a reset link.
@@ -73,7 +74,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       appBar: AppBar(title: const Text('Reset password')),
       body: SafeArea(
         child: ListView(
-          padding: const EdgeInsets.all(20),
+          padding: readablePadding(context),
           children: _sentTo == null ? _buildRequestForm() : _buildSent(_sentTo!),
         ),
       ),

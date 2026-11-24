@@ -6,6 +6,7 @@ import '../services/auth_service.dart';
 import '../services/user_service.dart';
 import '../widgets/discard_changes_guard.dart';
 import '../widgets/error_banner.dart';
+import '../widgets/layout.dart';
 import '../widgets/submit_button.dart';
 
 /// Change the display name used in the "Hello, `name`" greeting.
@@ -76,7 +77,7 @@ class _EditNameScreenState extends State<EditNameScreen> {
           // guard always know whether anything has changed.
           onChanged: () => setState(() {}),
           child: ListView(
-            padding: const EdgeInsets.all(20),
+            padding: readablePadding(context),
             children: [
               TextFormField(
                 controller: _nameController,
