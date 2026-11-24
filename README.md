@@ -1,14 +1,188 @@
-# CMSC 128 — My Tasks (Lab 1: CRUD · Lab 2: Accounts · Lab 3: Multi-user access control)
+# CMSC 128 — My Tasks (Lab 1: CRUD · Lab 2: Accounts · Lab 3: Multi-user access control · Lab 4: Refactor and deployment)
 
 A multi-user to-do list app. People create an account, sign in, stay signed in,
 manage their profile, and recover a forgotten password by email (Lab 2). Each
 signed-in user gets their **own** task list (create, read, update, delete, undo,
 filter, sort; Lab 1), plus shared lists with the people they choose (Lab 3).
-Nobody can see or change another user's tasks.
+Nobody can see or change another user's tasks. Lab 4 refactored it and shipped
+it as an installable Android app and a hosted web app.
 
 **Author:** JP Salomeo
 **Stack:** Flutter (Dart) + Firebase Authentication + Cloud Firestore — "FlutterFire"
-**Branches:** `act3-ubac` (Lab 3, this one) · `act2-accounts` (Lab 2) · `main` (Lab 1).
+**Branches:** `main` (final version, Lab 4 merged in) · `act4-refactor` (Lab 4) ·
+`act3-ubac` (Lab 3) · `act2-accounts` (Lab 2). Lab 1's final commit is
+`cmsc128-Indiv-Act1-final1` in `main`'s history.
+
+---
+
+## Lab 4: refactored and deployed
+
+### How to open the app on your own device
+
+**1. Install the Android app (APK).** This is the expanded tier for a mobile app.
+
+1. Open the Google Drive link submitted with this activity, on the phone, and
+   download `my-tasks.apk`.
+2. Open it. If Android asks, allow your browser or Files app to
+   **"Install unknown apps"**: Settings → Apps → *(that app)* → Install unknown
+   apps → Allow. This is needed because the APK doesn't come from the Play Store.
+3. Tap **Install**, then open **My Tasks**.
+
+It needs only an internet connection. It doesn't depend on my laptop.
+
+**2. Open the hosted web app.** It works from any browser, on any network:
+**https://jp-todo.web.app**
+
+**3. Fallback: same Wi-Fi (minimum tier).** My laptop serves the web build, and
+the phone opens the laptop's address:
+
+```bash
+flutter build web --release
+```
+
+```bash
+python -m http.server 8080 --bind 0.0.0.0 --directory build/web
+```
+
+Find the laptop's IPv4 address with `ipconfig`, then open
+`http://<that address>:8080` on the phone. Both must be on the same Wi-Fi, and
+Windows must allow Python through the firewall on private networks. This option
+stops working when the laptop sleeps; the first two don't.
+
+### Backend and database
+
+Unchanged since Lab 1, as the brief requires: there is no server of my own.
+**Firebase Authentication** stores the accounts and password hashes, and **Cloud
+Firestore** stores the tasks, lists, and user directory. The app talks to both
+over HTTPS through Firebase's SDKs. `firestore.rules`, which Google's servers run
+on every request, is the backend logic. **Firebase Hosting** serves the web
+build. Lab 4 adds no new endpoints; the operations are the ones in *Lab 3 →
+Where ownership is checked* and *Authentication operations* below.
+
+### What was refactored, and why
+
+**Code**
+
+| Before | After | Why |
+|---|---|---|
+| Four screens each built their own message bar (and two their own confirm dialog), with different colours and wording | One `showMessage` and one `confirmAction` in `lib/widgets/feedback.dart` | One place to change, so every message and question looks and behaves the same |
+| Failures showed raw Firebase text, like `[cloud_firestore/permission-denied] Missing or insufficient permissions.` | `dataErrorMessage()` in `lib/logic/data_errors.dart` turns them into sentences, like "You don't have access to this anymore." | The brief forbids raw errors; it's the Firestore twin of Lab 2's `auth_errors.dart` |
+| The task title check was written inline in the form; the due-date format was copied in two files | `validateTaskTitle()` in `validators.dart`; `formatDueDate()` in `logic/formatters.dart`, both unit-tested | No duplicated logic, and the title limit matches the one in the rules |
+| `Task.fromDoc` cast each field (`as String?`). A wrong-typed field threw, and one throw blanked the whole list | `Task.fromMap` checks each field's type and falls back to a safe default; `TaskList` too | One bad document can no longer break a list for everyone who shares it |
+| Stale comments said sign-in lands on the profile (it has landed on the task list since Lab 3) | Fixed | Comments that lie are worse than none |
+| `delete_confirm_dialog.dart` | Removed; replaced by `confirmAction` | Dead code once the shared dialog existed |
+
+**Backend**
+
+| Before | After | Why it's better |
+|---|---|---|
+| The rules checked *who* may write, never *what*. An owner could store a number as a title, a 1 MB string, or any extra field, and a member could plant a malformed task in a shared list | `isValidTask()` and `isValidList()` in `firestore.rules`, plus field checks on `users` and `emails`: required fields, allowed fields only, types, lengths, the three priorities and tags, at most 50 members | Bad data is refused once, at the server, instead of every app defending against it on every read. 13 new rule tests |
+| Saving a task, ticking it, deleting it, and showing Undo all **waited for the server's reply** (one full round trip each). Offline, the form sat on "Saving..." forever | The app doesn't wait: Firestore applies the write to the device's copy at once, the screen redraws from it, and a refusal from the server is still reported when it arrives | Every action feels instant, even on a slow connection or offline |
+| Creating a shared list used `add()`, which only returns the new ID after a round trip | `doc()` makes the ID on the device; `set()` saves it in the background | The new list opens immediately |
+| `users/{uid}` stored `createdAt` (a copy of Firebase Authentication's own creation time) and `updatedAt` (never read) | Only `email` and `displayName`, the two fields other members need | Less duplicated data; old profiles are cleaned up at the next sign-in |
+| UBAC | Unchanged, and re-proven: all 49 Lab 3 access tests still pass, among 62 | Refactoring must not reopen IDOR |
+
+Measured where it can be: each task action now makes **zero** waits on the network
+before the screen responds, down from one round trip, which you can confirm in
+Chrome DevTools → Network while ticking a task. The read side was already lean
+in Lab 3: every query is filtered by owner or membership, and Firestore indexes
+every single field automatically, so `ownerId` and `memberIds` need no hand-made
+index. Opening the Members screen reads one profile per member, in parallel;
+it can't be a single query, because the rules forbid listing `users` (that is
+what stops anyone harvesting every email).
+
+**UX/UI** (checked against the HCI heuristics from CMSC 134)
+
+| Problem found | Fix |
+|---|---|
+| On a laptop browser, forms and lists stretched edge to edge, with very long lines | Content stays in a centred column at most 640 px wide (`lib/widgets/layout.dart`) |
+| The priority chips failed WCAG AA contrast for small text: orange 2.2:1, green 3.3:1, red 3.8:1 | Darker shades that score 4.7 to 4.9:1 on the chip (`theme.dart`) |
+| Completed tasks were greyed to 2.6:1, too faint to read | Readable grey; the strike-through carries the meaning |
+| A screen reader announced each task's checkbox as just "checkbox" | It says "Done: *title*" |
+| The task form threw away unsaved text on Back, unlike the profile forms | The same "Discard changes?" guard |
+| "Could not load tasks" was a dead end | It has a **Try again** button |
+| Ticking a task popped up "Marked as done", which also replaced (and so cancelled) a pending Undo | The checkbox and strike-through are the feedback; no extra message |
+| A shared list with one member said "1 members"; the hint in the New list dialog was cut off mid-word | "Just you"; the hint wraps to two lines |
+| After losing access to a shared list, the title bar still said "Personal" | It names the list and says "No longer shared with you" |
+| The web page was titled `cmsc128_lab1_crud_salomeo` and stayed blank while the 3 MB app loaded; the Android icon had the same name | Titled **My Tasks**, with a "Loading My Tasks…" screen; the Android app is named **My Tasks** |
+
+### Bonus: pentest
+
+`rules-tests/pentest/attack.js` attacks the database the way a real attacker
+would: skipping the app and calling Firestore directly with a valid sign-in. It
+runs 12 attacks against the local emulator, never the real database:
+
+```bash
+firebase emulators:exec --only firestore --project demo-my-tasks "npm --prefix rules-tests run pentest -- unprotected"
+```
+
+```bash
+firebase emulators:exec --only firestore --project demo-my-tasks "npm --prefix rules-tests run pentest"
+```
+
+The first run uses `pentest/unprotected.rules`, the app **without** its security
+feature (any signed-in user may do anything). The second uses the real
+`firestore.rules`.
+
+| # | Attack | Without the rules | With the rules | Stopped by |
+|---|---|---|---|---|
+| 1–3 | Read, edit, or delete someone else's task by its ID (IDOR) | worked | blocked | ownership check |
+| 4 | Download every user's tasks with one query | worked | blocked | "rules are not filters" |
+| 5 | Plant a task in someone else's list | worked | blocked | create must be in your own name |
+| 6 | Add yourself to a shared list you weren't invited to | worked | blocked | only the owner changes members |
+| 7 | Read a shared list you were never added to | worked | blocked | membership check |
+| 8 | A member takes over the list by changing its owner | worked | blocked | owner can't change |
+| 9 | Download every user's email address | worked | blocked | `list` is denied |
+| 10 | Hijack someone's email lookup, so "add by email" adds you instead | worked | blocked | you can only claim your own email |
+| 11 | Crash a shared list for every member with a wrong-typed title | worked | blocked | Lab 4 validation |
+| 12 | Flood a shared list with a 200,000-character title | worked | blocked | Lab 4 validation |
+
+Result: **12 of 12** attacks work without the rules; **0 of 12** with them.
+Two more things were tried in the app itself. A title of
+`<script>alert(1)</script>` is shown as plain text, because Flutter draws text
+itself and never feeds it to the browser as HTML. And the web app has a single
+URL with no IDs in it, so the URL-editing attack doesn't apply; the API attacks
+above are the equivalent.
+
+### Testing signed-in flows locally
+
+`main.dart` has a switch for testing with throwaway accounts on the local Firebase
+emulators instead of the real project:
+
+```bash
+flutter build web --release --dart-define=USE_EMULATORS=true
+```
+
+```bash
+firebase emulators:start --only auth,firestore --project demo-my-tasks
+```
+
+An emulator build uses a fake `demo-` project, so even if it failed to reach the
+emulators it could never touch `jp-todo`. Rebuild without the flag before
+deploying.
+
+### Secrets in Lab 4
+
+- **APK signing key.** The release APK is signed with an upload key kept
+  outside the repository; `android/key.properties` holds its location and
+  passwords and is gitignored (`android/.gitignore`). On a fresh clone the
+  release build falls back to the debug key, so it still builds.
+- **Hosting.** Deploying uses the Firebase CLI's own sign-in (`firebase login`);
+  there is no hosting token in the repository.
+- `firebase.json` stays gitignored. `firebase.example.json` shows its contents,
+  minus the per-machine app IDs.
+
+### Still open
+
+- **Firestore's offline copy isn't erased on logout.** It's never shown to the
+  next user, because every query filters by owner. Erasing it needs
+  `terminate()`, which stops Firestore until the app restarts.
+- **Members can't leave a shared list;** the owner removes them.
+- **Deleting a very large shared list** could exceed what one batch may write.
+- **Browser refresh, untested locally.** On a refresh, the web app should restore
+  the saved sign-in from the browser's storage. That couldn't be checked against
+  the emulators, because FlutterFire restores the sign-in before the app can
+  connect to them. It has to be checked on the hosted site.
 
 ---
 
@@ -122,8 +296,10 @@ npm --prefix rules-tests install
 firebase emulators:exec --only firestore --project demo-my-tasks "npm --prefix rules-tests test"
 ```
 
-Expected result: `tests 49 · pass 49 · fail 0`. The same tests, run against the
-Lab 2 rules, fail 22 times, including all three IDOR cases.
+Expected result at the end of Lab 3: `tests 49 · pass 49 · fail 0`. The same
+tests, run against the Lab 2 rules, fail 22 times, including all three IDOR
+cases. Lab 4 added 13 data-validation tests, so the same command now reports
+`tests 62 · pass 62 · fail 0`.
 
 ### Demo accounts
 
@@ -153,12 +329,13 @@ they belong to.
 
 | Layer | Choice | Why |
 |---|---|---|
-| Frontend | **Flutter 3.47** (Dart 3.13), Android | One codebase; the declarative widget model redraws from live streams (tasks, and now the signed-in user). |
+| Frontend | **Flutter 3.47** (Dart 3.13), Android and web | One codebase for the APK and the hosted web app; the declarative widget model redraws from live streams. |
 | Backend | **Firebase** (managed, no server code of our own) | Google runs the servers. The app calls Firebase through its SDKs over HTTPS, and Firebase enforces the rules. |
 | Authentication | **Firebase Authentication**, email + password (`firebase_auth`) | The brief asks for "the chosen framework's established feature". Firebase hashes passwords server-side with a salted, deliberately slow **scrypt**; our code never stores, hashes, or compares a password. |
 | Account store | **Firebase Authentication's user store** | Holds the UID, email, display name, and password hash for every account. It is persistent and survives app restarts, reinstalls, and anything that happens to the phone. |
 | Task database | **Cloud Firestore** (Standard edition) | Document store with live `snapshots()` streams and offline cache (see Lab 1 notes below). |
-| Security rules | `firestore.rules` (committed) | The server-side gate: each task is readable and writable only by its owner (or, in a shared list, its members). |
+| Security rules | `firestore.rules` (committed) | The server-side gate: each task is readable and writable only by its owner (or, in a shared list, its members), and must have a valid shape (Lab 4). |
+| Hosting | **Firebase Hosting** (Lab 4) | Serves the web build from Google's servers at a permanent URL. |
 
 **Why Firebase Authentication instead of our own users table?** Writing password
 storage by hand is where real systems go wrong: unsalted hashes, fast hashes,
@@ -209,9 +386,9 @@ password. See *Lab 3* above.
   - Clear labels, the email keyboard for email fields, and password managers can autofill and save.
   - Show/hide password toggles.
   - Errors appear under the field; server errors appear in a red banner next to the button.
-  - Each submit button shows a spinner and blocks double taps.
-  - Successes show a snackbar.
-- **Unsaved changes are never silently lost.** Leaving an edited profile form asks "Discard changes?"
+  - Each account form's button shows a spinner and blocks double taps. Task actions don't wait for the server, so they need no spinner (Lab 4).
+  - Successes show a snackbar; failures show a plain sentence, never raw error text.
+- **Unsaved changes are never silently lost.** Leaving an edited profile form or task form asks "Discard changes?"
 - **The sign-in state is always visible.** The profile shows a "Signed in" chip and the email; the task list shows the user's initials in the app bar.
 
 ---
@@ -234,7 +411,9 @@ lib/
 │   └── user_service.dart           # the user directory: users + email lookup (Lab 3)
 ├── logic/
 │   ├── validators.dart             # pure form checks (email, password, name)
-│   ├── auth_errors.dart            # Firebase error code -> plain message
+│   ├── auth_errors.dart            # Firebase Auth error code -> plain message
+│   ├── data_errors.dart            # Firestore error code -> plain message (Lab 4)
+│   ├── formatters.dart             # how due dates are written (Lab 4)
 │   ├── account_labels.dart         # greeting name + initials
 │   └── task_filter.dart            # pure filter + sort functions
 ├── screens/
@@ -254,17 +433,23 @@ lib/
     ├── submit_button.dart          # button with loading spinner
     ├── error_banner.dart           # inline error box
     ├── discard_changes_guard.dart  # "Discard changes?" on leaving an edited form
+    ├── feedback.dart               # one message bar + one confirm dialog (Lab 4)
+    ├── layout.dart                 # readable width on wide screens (Lab 4)
     ├── task_tile.dart
-    ├── delete_confirm_dialog.dart
     ├── filter_sort_sheet.dart
     ├── list_drawer.dart            # the menu: Personal, shared lists, account (Lab 3)
     └── new_list_dialog.dart        # name a new shared list (Lab 3)
-test/
+test/                               # 47 unit tests
 ├── validators_test.dart
 ├── auth_errors_test.dart
+├── data_errors_test.dart
+├── formatters_test.dart
 └── task_model_test.dart
-rules-tests/                        # 49 automated tests for firestore.rules (Lab 3)
+rules-tests/                        # 62 tests for firestore.rules (Lab 3 + 4)
+└── pentest/                        # the bonus pentest (Lab 4)
+web/                                # index.html + flutter_bootstrap.js (loading screen)
 firestore.rules                     # security rules (committed on purpose)
+firebase.example.json               # what firebase.json contains (Lab 4)
 ```
 
 The project follows two rules:
@@ -279,7 +464,7 @@ Each account is one record in Firebase Authentication:
 
 | Field | Set when | Notes |
 |---|---|---|
-| `uid` (`localId` in exports) | Registration | Unique and permanent; generated by Firebase. Lab 3 will stamp it on each task as `ownerId`. |
+| `uid` (`localId` in exports) | Registration | Unique and permanent; generated by Firebase. Stamped on each task as `ownerId` since Lab 3. |
 | `email` | Registration / email change | Unique across the project (Firebase rejects duplicates). Used to sign in and to receive recovery links. |
 | `displayName` | Registration / Edit name | Shown in "Hello, *name*". |
 | `passwordHash` + `salt` | Registration / password change / reset | scrypt hash with a per-account random salt. The password itself is never stored. |
@@ -399,7 +584,7 @@ link."
 - Android SDK / Android Studio
 - A Firebase project with **Cloud Firestore** enabled
 - Node.js + the Firebase CLI (`npm install -g firebase-tools`)
-- Java 21+ (only for the automated rule tests)
+- Java 21+ (only for the rule tests, the pentest, and the local emulators)
 - On Windows: **Developer Mode** enabled (Flutter needs symlink support for plugins)
 
 ### 1. Get the code
@@ -413,7 +598,7 @@ cd cmsc128-Lab1_CRUD_Salomeo
 ```
 
 ```bash
-git switch act3-ubac
+git switch main
 ```
 
 ```bash
@@ -452,8 +637,8 @@ creates each collection on the first write.
 
 ### 4. Deploy the security rules
 
-`firebase.json` is generated per machine and gitignored. Make sure it contains
-`"firestore": { "rules": "firestore.rules" }`, then:
+`firebase.json` is generated per machine and gitignored. Copy the `firestore`,
+`hosting`, and `emulators` sections from `firebase.example.json` into it, then:
 
 ```bash
 firebase deploy --only firestore:rules --project <your-project-id>
@@ -469,9 +654,12 @@ flutter run
 flutter build apk --release
 ```
 
-The APK is written to `build/app/outputs/flutter-apk/app-release.apk`.
+The APK is written to `build/app/outputs/flutter-apk/app-release.apk`. To sign
+it with your own key, create `android/key.properties` (gitignored) with
+`storePassword`, `keyPassword`, `keyAlias`, and `storeFile`; without it, the
+release build is signed with the debug key.
 
-**In a browser** (the same code, compiled for the web; how the Lab 3 demo runs):
+**In a browser** (the same code, compiled for the web):
 
 ```bash
 flutter build web --release
@@ -484,15 +672,23 @@ python -m http.server 8080 --directory build/web
 Then open `http://localhost:8080` in Chrome (F12, then Ctrl+Shift+M for a
 phone-sized view).
 
+**Deploy the web build** to Firebase Hosting (needs the `hosting` section in
+`firebase.json`):
+
+```bash
+firebase deploy --only hosting --project <your-project-id>
+```
+
 ### 6. Tests
 
 ```bash
 flutter test
 ```
 
-These unit tests cover the form validators, the error messages, and the task
-model. They run on the computer; no phone or emulator is needed. For the 49
-security-rule tests, see *Lab 3 → Proving it*.
+These 47 unit tests cover the form validators, the error messages, the date
+format, and the task and list models. They run on the computer; no phone or
+emulator is needed. For the 62 security-rule tests, see *Lab 3 → Proving it*;
+for the pentest, see *Lab 4 → Bonus: pentest*.
 
 ---
 
@@ -535,8 +731,9 @@ Firebase's admin API. Only project Owners/Editors can read the hash fields.
 ## Secrets
 
 `lib/firebase_options.dart`, `android/app/google-services.json`, `firebase.json`,
-`.firebaserc`, `.env*`, and account export files are listed in `.gitignore`.
-None of them has ever been committed.
+`.firebaserc`, `.env*`, account export files, and the APK signing key
+(`android/key.properties`, `*.jks`) are listed in `.gitignore`. None of them has
+ever been committed.
 
 A Firebase client config is **not a password**. It is a public identifier that
 ships inside every compiled app, where anyone can extract it. What actually
@@ -547,16 +744,6 @@ controls access is:
 That is why the rules file *is* committed: the security model should be
 reviewable. This app has no server-side secrets of its own. There is no
 service-account key or reset secret anywhere in the code.
-
----
-
-## Toward Lab 4 (refinement and deployment)
-
-Lab 4 polishes and deploys this app. Candidates from the known limits:
-- clear Firestore's offline copy on logout;
-- let members leave a shared list;
-- a task-form "Discard changes?" guard;
-- hosting the web build, for example on Firebase Hosting.
 
 ---
 
