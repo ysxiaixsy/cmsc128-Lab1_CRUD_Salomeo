@@ -33,15 +33,25 @@ class ListService {
   }
 
   /// Creates a list owned by [ownerId], with the owner as its only member.
-  /// Returns the new list's ID.
-  Future<String> createList({required String ownerId, required String name}) async {
-    final ref = await _lists.add({
+  ///
+  /// Returns the new list's ID straight away, plus [saved], which completes
+  /// when the server has stored it. Lab 3 used `add()`, which only hands back
+  /// the ID after a full round trip to the server, so the screen waited
+  /// (forever, offline). Firestore makes document IDs on the device, so
+  /// `doc()` gives the ID instantly and the screen can switch to the new list
+  /// while the write travels.
+  ({String id, Future<void> saved}) createList({
+    required String ownerId,
+    required String name,
+  }) {
+    final ref = _lists.doc();
+    final saved = ref.set({
       'name': name,
       'ownerId': ownerId,
       'memberIds': [ownerId],
       'createdAt': FieldValue.serverTimestamp(),
     });
-    return ref.id;
+    return (id: ref.id, saved: saved);
   }
 
   /// Adds a member. `arrayUnion` adds the UID only if it isn't already there.

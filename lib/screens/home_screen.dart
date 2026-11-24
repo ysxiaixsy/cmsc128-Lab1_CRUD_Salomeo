@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../logic/account_labels.dart';
+import '../logic/data_errors.dart';
 import '../logic/task_filter.dart';
 import '../models/task.dart';
 import '../models/task_list.dart';
@@ -8,8 +11,9 @@ import '../services/auth_service.dart';
 import '../services/list_service.dart';
 import '../services/task_service.dart';
 import '../theme.dart';
-import '../widgets/delete_confirm_dialog.dart';
+import '../widgets/feedback.dart';
 import '../widgets/filter_sort_sheet.dart';
+import '../widgets/layout.dart';
 import '../widgets/list_drawer.dart';
 import '../widgets/new_list_dialog.dart';
 import '../widgets/task_tile.dart';
@@ -69,19 +73,6 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _switchTo(TaskList? list) => setState(() => _useList(list));
 
-  void _snack(String message, {bool isError = false}) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(message),
-          backgroundColor:
-              isError ? Theme.of(context).colorScheme.error : null,
-        ),
-      );
-  }
-
   // ------------------------------------------------------ user actions ---
 
   Future<void> _openForm({Task? existing}) async {
@@ -92,16 +83,25 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
     if (!mounted || result == null) return;
-    _snack(result == 'created' ? 'Task added' : 'Task updated');
+    ScaffoldMessenger.of(context)
+        .showMessage(result == 'created' ? 'Task added' : 'Task updated');
   }
 
-  Future<void> _toggleDone(Task task, bool value) async {
-    try {
-      await _service.setDone(task.id, value);
-      _snack(value ? 'Marked as done' : 'Marked as not done');
-    } catch (error) {
-      _snack('Could not update: $error', isError: true);
-    }
+  /// The checkbox and the strike-through ARE the feedback here, so a tick
+  /// shows no message. (Lab 3 showed "Marked as done", which also replaced,
+  /// and so cancelled, any Undo still on screen.) Only a failure is reported.
+  ///
+  /// None of the writes below are awaited: Firestore shows the change from
+  /// the device's copy at once, and the server's answer can take a while, or
+  /// never come while offline. See TaskFormScreen._save.
+  void _toggleDone(Task task, bool value) {
+    final messenger = ScaffoldMessenger.of(context);
+    unawaited(_service.setDone(task.id, value).catchError((Object error) {
+      messenger.showMessage(
+        'Could not update "${task.title}". ${dataErrorMessage(error)}',
+        isError: true,
+      );
+    }));
   }
 
   /// DELETE + UNDO.
@@ -110,38 +110,46 @@ class _HomeScreenState extends State<HomeScreen> {
   /// removed from Firestore immediately; the in-memory copy is what Undo uses
   /// to re-create it with the same document ID.
   Future<void> _deleteWithUndo(Task task) async {
-    final confirmed = await showDeleteConfirmDialog(context, task.title);
-    if (confirmed != true || !mounted) return;
+    final confirmed = await confirmAction(
+      context,
+      title: 'Delete task?',
+      // Naming the task prevents deleting the wrong row by mistake.
+      message: '"${task.title}" will be removed from this list.',
+      confirmLabel: 'Delete',
+      icon: Icons.delete_outline,
+    );
+    if (!confirmed || !mounted) return;
 
     // Captured now, so Undo restores into the list the task came from even if
-    // the user switches lists while the snackbar is showing.
+    // the user switches lists while the message is showing.
     final service = _service;
-    try {
-      await service.deleteTask(task.id);
-      if (!mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
 
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text('Deleted "${task.title}"'),
-            duration: const Duration(seconds: 5),
-            action: SnackBarAction(
-              label: 'UNDO',
-              onPressed: () async {
-                try {
-                  await service.restoreTask(task);
-                  _snack('Task restored');
-                } catch (error) {
-                  _snack('Could not restore: $error', isError: true);
-                }
-              },
-            ),
-          ),
-        );
-    } catch (error) {
-      _snack('Could not delete: $error', isError: true);
-    }
+    unawaited(service.deleteTask(task.id).catchError((Object error) {
+      messenger.showMessage(
+        'Could not delete "${task.title}". ${dataErrorMessage(error)}',
+        isError: true,
+      );
+    }));
+
+    // Shown at once. Lab 3 only showed Undo after the server confirmed the
+    // delete, so offline it never appeared.
+    messenger.showMessage(
+      'Deleted "${task.title}"',
+      duration: const Duration(seconds: 5),
+      action: SnackBarAction(
+        label: 'UNDO',
+        onPressed: () {
+          messenger.showMessage('Task restored');
+          unawaited(service.restoreTask(task).catchError((Object error) {
+            messenger.showMessage(
+              'Could not restore "${task.title}". ${dataErrorMessage(error)}',
+              isError: true,
+            );
+          }));
+        },
+      ),
+    );
   }
 
   Future<void> _openFilters() async {
@@ -154,18 +162,24 @@ class _HomeScreenState extends State<HomeScreen> {
     Navigator.pop(context); // close the drawer
     final name = await showNewListDialog(context);
     if (name == null || !mounted) return;
-    try {
-      final id = await _lists.createList(ownerId: widget.uid, name: name);
-      _switchTo(TaskList(
-        id: id,
-        name: name,
-        ownerId: widget.uid,
-        memberIds: [widget.uid],
-      ));
-      _snack('Created "$name". Open Members to add people.');
-    } catch (error) {
-      _snack('Could not create the list: $error', isError: true);
-    }
+
+    // The ID comes back at once (see ListService.createList), so the new
+    // list opens without waiting for the server.
+    final created = _lists.createList(ownerId: widget.uid, name: name);
+    _switchTo(TaskList(
+      id: created.id,
+      name: name,
+      ownerId: widget.uid,
+      memberIds: [widget.uid],
+    ));
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.showMessage('Created "$name". Open Members to add people.');
+    unawaited(created.saved.catchError((Object error) {
+      messenger.showMessage(
+        'Could not create "$name". ${dataErrorMessage(error)}',
+        isError: true,
+      );
+    }));
   }
 
   Future<void> _openMembers(TaskList list) async {
@@ -178,7 +192,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!mounted) return;
     if (result == 'deleted') {
       _switchTo(null);
-      _snack('Deleted "${list.name}"');
+      ScaffoldMessenger.of(context).showMessage('Deleted "${list.name}"');
     }
   }
 
@@ -193,9 +207,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final messenger = ScaffoldMessenger.of(context);
     await _auth.signOut();
     // AuthGate now swaps in the sign-in screen.
-    messenger.showSnackBar(
-      const SnackBar(content: Text('You have been logged out.')),
-    );
+    messenger.showMessage('You have been logged out.');
   }
 
   // ------------------------------------------------------------- build ---
@@ -237,17 +249,30 @@ class _HomeScreenState extends State<HomeScreen> {
     // A shared list was selected but is no longer one of the user's lists.
     final lostAccess = current == null && _list != null;
 
+    // The title bar agrees with the body: while "no longer have access" is
+    // showing, it names that list rather than claiming to be Personal.
+    final String title;
+    final String subtitle;
+    if (lostAccess) {
+      title = _list!.name;
+      subtitle = 'No longer shared with you';
+    } else if (current != null) {
+      title = current.name;
+      subtitle = 'Shared list · ${current.membersLabel.toLowerCase()}';
+    } else {
+      title = 'My Tasks';
+      subtitle = 'Personal · only you can see these';
+    }
+
     return Scaffold(
       appBar: AppBar(
         title: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(current?.name ?? 'My Tasks'),
+            Text(title),
             Text(
-              current != null
-                  ? 'Shared list · ${current.memberIds.length} members'
-                  : 'Personal · only you can see these',
+              subtitle,
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     color: Theme.of(context).colorScheme.onPrimary,
                   ),
@@ -340,11 +365,16 @@ class _HomeScreenState extends State<HomeScreen> {
           // In a shared list, an error almost always means the rules just
           // stopped allowing access (removed from the list).
           if (shared) return _noAccess();
+          // No dead end: "Try again" opens a fresh listener.
           return _Message(
             icon: Icons.cloud_off,
             title: 'Could not load tasks',
-            subtitle: '${snapshot.error}',
+            subtitle: dataErrorMessage(snapshot.error!),
             isError: true,
+            action: FilledButton.tonal(
+              onPressed: () => setState(() => _useList(_list)),
+              child: const Text('Try again'),
+            ),
           );
         }
 
@@ -390,7 +420,14 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                     )
                   : ListView.builder(
-                      padding: const EdgeInsets.only(bottom: 88),
+                      // Room at the bottom so the Add Task button never
+                      // covers the last task.
+                      padding: readablePadding(
+                        context,
+                        side: 0,
+                        top: 4,
+                        bottom: 88,
+                      ),
                       itemCount: visible.length,
                       itemBuilder: (context, index) {
                         final task = visible[index];
@@ -434,7 +471,7 @@ class _SortBar extends StatelessWidget {
     return Container(
       width: double.infinity,
       color: theme.colorScheme.surfaceContainerHighest,
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      padding: readablePadding(context, side: 16, top: 8, bottom: 8),
       child: Wrap(
         spacing: 8,
         runSpacing: 4,
