@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
   <!--
     If you are serving your web app in a path other than the root, change the
@@ -18,28 +18,52 @@
 
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="description" content="A new Flutter project.">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="My Tasks: a to-do list with accounts and shared lists. CMSC 128.">
+  <meta name="theme-color" content="#3F51B5">
 
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <meta name="apple-mobile-web-app-title" content="cmsc128_lab1_crud_salomeo">
+  <meta name="apple-mobile-web-app-title" content="My Tasks">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
 
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png"/>
 
-  <title>cmsc128_lab1_crud_salomeo</title>
+  <title>My Tasks</title>
   <link rel="manifest" href="manifest.json">
+
+  <style>
+    /* Shown while the app downloads (about 3 MB), so a slow phone connection
+       never looks like a blank, broken page. flutter_bootstrap.js removes it
+       as soon as the app is ready to draw. */
+    body { margin: 0; background: #ffffff; }
+    #loading {
+      position: fixed; inset: 0;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px;
+      font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      color: #1b1b1f;
+    }
+    #loading .spinner {
+      width: 40px; height: 40px; border-radius: 50%;
+      border: 4px solid #dee0ff; border-top-color: #3f51b5;
+      animation: spin 0.9s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) { #loading .spinner { animation: none; } }
+  </style>
 </head>
 <body>
-  <!--
-    You can customize the "flutter_bootstrap.js" script.
-    This is useful to provide a custom configuration to the Flutter loader
-    or to give the user feedback during the initialization process.
+  <div id="loading" role="status" aria-live="polite">
+    <div class="spinner" aria-hidden="true"></div>
+    <div>Loading My Tasks…</div>
+  </div>
+  <noscript>My Tasks needs JavaScript to run. Turn it on in your browser's settings, then reload this page.</noscript>
 
-    For more details:
-    * https://docs.flutter.dev/platform-integration/web/initialization
+  <!--
+    flutter_bootstrap.js is this project's own copy (web/flutter_bootstrap.js),
+    which starts the app and removes the loading screen above.
   -->
   <script src="flutter_bootstrap.js" async></script>
 </body>
