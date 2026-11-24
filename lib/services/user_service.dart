@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
 
 import '../models/user_profile.dart';
 
@@ -33,30 +34,28 @@ class UserService {
 
     final profileRef = _users.doc(user.uid);
     final existing = await profileRef.get();
-    final oldEmail = existing.data()?['email'] as String?;
-    final oldName = existing.data()?['displayName'] as String?;
+    final oldEmail = existing.data()?['email'];
 
-    // Nothing changed: skip the write.
-    if (existing.exists && oldEmail == email && oldName == user.displayName) {
-      return;
-    }
+    // Only what other members need to see. Lab 3 also stored createdAt and
+    // updatedAt here: the first repeated Firebase Authentication's own
+    // creation time, and nothing ever read the second.
+    final Map<String, dynamic> profile = {
+      'email': email,
+      'displayName': user.displayName,
+    };
 
-    // A batch writes everything or nothing.
+    // Nothing changed: skip the write. Comparing the whole document also
+    // rewrites (once) a Lab 3 profile that still has the two old fields.
+    if (mapEquals(existing.data(), profile)) return;
+
+    // A batch writes everything or nothing. `set` without merge replaces the
+    // whole document, which is what drops the old fields.
     final batch = FirebaseFirestore.instance.batch();
-    batch.set(
-      profileRef,
-      {
-        'email': email,
-        'displayName': user.displayName,
-        if (!existing.exists) 'createdAt': FieldValue.serverTimestamp(),
-        'updatedAt': FieldValue.serverTimestamp(),
-      },
-      SetOptions(merge: true),
-    );
+    batch.set(profileRef, profile);
     batch.set(_emails.doc(email.toLowerCase()), {'uid': user.uid});
 
     // The email changed: the old address must stop pointing at this account.
-    if (oldEmail != null && oldEmail.toLowerCase() != email.toLowerCase()) {
+    if (oldEmail is String && oldEmail.toLowerCase() != email.toLowerCase()) {
       batch.delete(_emails.doc(oldEmail.toLowerCase()));
     }
     await batch.commit();
@@ -65,7 +64,8 @@ class UserService {
   /// The UID of the account using exactly [email], or null if none does.
   Future<String?> findUidByEmail(String email) async {
     final doc = await _emails.doc(email.trim().toLowerCase()).get();
-    return doc.data()?['uid'] as String?;
+    final uid = doc.data()?['uid'];
+    return uid is String ? uid : null;
   }
 
   /// The profiles of the given accounts, in the same order.

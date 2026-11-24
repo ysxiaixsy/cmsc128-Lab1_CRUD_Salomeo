@@ -1,4 +1,5 @@
-// Automated tests for firestore.rules (user-based access control).
+// Automated tests for firestore.rules: user-based access control (Lab 3) and
+// data validation (Lab 4).
 //
 // They run against Firebase's local Firestore emulator, never the real database:
 //   firebase emulators:exec --only firestore --project demo-my-tasks "npm --prefix rules-tests test"
@@ -25,6 +26,7 @@ import {
   getDocs,
   query,
   setDoc,
+  Timestamp,
   updateDoc,
   where,
 } from 'firebase/firestore';
@@ -44,19 +46,30 @@ after(async () => {
   await env.cleanup();
 });
 
+// A complete, valid task, the shape the app writes. The validation rules
+// refuse anything less, so every test starts from one of these.
+const task = (ownerId, title = 'A task') => ({
+  title,
+  dueDate: Timestamp.fromDate(new Date('2026-12-01T10:00:00Z')),
+  priority: 'med',
+  tag: 'school',
+  isDone: false,
+  ownerId,
+});
+
 // Fresh data before every test, written with the rules switched off.
 beforeEach(async () => {
   await env.clearFirestore();
   await env.withSecurityRulesDisabled(async (context) => {
     const db = context.firestore();
-    await setDoc(doc(db, 'tasks/aliceTask'), { title: "Alice's task", ownerId: 'alice', isDone: false });
-    await setDoc(doc(db, 'tasks/bobTask'), { title: "Bob's task", ownerId: 'bob', isDone: false });
+    await setDoc(doc(db, 'tasks/aliceTask'), task('alice', "Alice's task"));
+    await setDoc(doc(db, 'tasks/bobTask'), task('bob', "Bob's task"));
 
     // Alice owns a shared list and added Bob. Bob owns a list he shared with nobody.
     await setDoc(doc(db, 'lists/aliceList'), { name: "Alice's Group", ownerId: 'alice', memberIds: ['alice', 'bob'] });
-    await setDoc(doc(db, 'lists/aliceList/tasks/sharedTask'), { title: 'Shared task', ownerId: 'alice', isDone: false });
+    await setDoc(doc(db, 'lists/aliceList/tasks/sharedTask'), task('alice', 'Shared task'));
     await setDoc(doc(db, 'lists/bobList'), { name: "Bob's Group", ownerId: 'bob', memberIds: ['bob'] });
-    await setDoc(doc(db, 'lists/bobList/tasks/bobSharedTask'), { title: "Bob's group task", ownerId: 'bob', isDone: false });
+    await setDoc(doc(db, 'lists/bobList/tasks/bobSharedTask'), task('bob', "Bob's group task"));
 
     await setDoc(doc(db, 'users/alice'), { email: 'alice@example.com', displayName: 'Alice' });
     await setDoc(doc(db, 'emails/alice@example.com'), { uid: 'alice' });
@@ -70,7 +83,7 @@ const bob = () => env.authenticatedContext('bob', { email: 'bob@example.com' }).
 const carol = () => env.authenticatedContext('carol', { email: 'carol@example.com' }).firestore();
 const signedOut = () => env.unauthenticatedContext().firestore();
 
-const newTask = (ownerId) => ({ title: 'New task', ownerId, isDone: false });
+const newTask = (ownerId) => task(ownerId, 'New task');
 
 describe('personal tasks: only the owner', () => {
   test('the owner can read their own task', async () => {
@@ -277,3 +290,63 @@ describe('the user directory: look up one, never list all', () => {
     await assertFails(deleteDoc(doc(bob(), 'emails/alice@example.com')));
   });
 });
+
+describe('data validation: only well-formed documents get in (Lab 4)', () => {
+  test('a title that is not text is refused', async () => {
+    await assertFails(addDoc(collection(alice(), 'tasks'), { ...newTask('alice'), title: 12345 }));
+  });
+
+  test('a title longer than 100 characters is refused', async () => {
+    await assertFails(addDoc(collection(alice(), 'tasks'), newTaskTitled('a'.repeat(101))));
+  });
+
+  test('a title of exactly 100 characters is allowed', async () => {
+    await assertSucceeds(addDoc(collection(alice(), 'tasks'), newTaskTitled('a'.repeat(100))));
+  });
+
+  test('a blank title is refused', async () => {
+    await assertFails(addDoc(collection(alice(), 'tasks'), newTaskTitled('   ')));
+  });
+
+  test('an unknown priority is refused', async () => {
+    await assertFails(addDoc(collection(alice(), 'tasks'), { ...newTask('alice'), priority: 'urgent' }));
+  });
+
+  test('a task with a missing field is refused', async () => {
+    const { dueDate, ...withoutDueDate } = newTask('alice');
+    await assertFails(addDoc(collection(alice(), 'tasks'), withoutDueDate));
+  });
+
+  test('a task with an extra field is refused', async () => {
+    await assertFails(addDoc(collection(alice(), 'tasks'), { ...newTask('alice'), isAdmin: true }));
+  });
+
+  test('an update that would leave a malformed task is refused', async () => {
+    await assertFails(updateDoc(doc(alice(), 'tasks/aliceTask'), { isDone: 'yes' }));
+  });
+
+  test('a member cannot poison a shared list with a malformed task', async () => {
+    await assertFails(addDoc(collection(bob(), 'lists/aliceList/tasks'), { ...newTask('bob'), title: 404 }));
+  });
+
+  test('a list name longer than 40 characters is refused', async () => {
+    await assertFails(addDoc(collection(carol(), 'lists'), { name: 'x'.repeat(41), ownerId: 'carol', memberIds: ['carol'] }));
+  });
+
+  test('a list with more than 50 members is refused', async () => {
+    const crowd = ['carol', ...Array.from({ length: 50 }, (_, i) => `user${i}`)];
+    await assertFails(addDoc(collection(carol(), 'lists'), { name: 'Crowd', ownerId: 'carol', memberIds: crowd }));
+  });
+
+  test('a profile with an extra field is refused', async () => {
+    await assertFails(setDoc(doc(bob(), 'users/bob'), { email: 'bob@example.com', displayName: 'Bob', role: 'admin' }));
+  });
+
+  test('an email entry with an extra field is refused', async () => {
+    await assertFails(setDoc(doc(bob(), 'emails/bob@example.com'), { uid: 'bob', verified: true }));
+  });
+});
+
+function newTaskTitled(title) {
+  return { ...newTask('alice'), title };
+}
