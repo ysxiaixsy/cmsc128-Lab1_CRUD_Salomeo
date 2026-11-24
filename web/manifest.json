@@ -1,11 +1,11 @@
 {
-    "name": "cmsc128_lab1_crud_salomeo",
-    "short_name": "cmsc128_lab1_crud_salomeo",
+    "name": "My Tasks",
+    "short_name": "My Tasks",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#FFFFFF",
+    "theme_color": "#3F51B5",
+    "description": "A to-do list with accounts and shared lists. CMSC 128.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

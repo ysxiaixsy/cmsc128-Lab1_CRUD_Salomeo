@@ -1,37 +1,175 @@
 rules_version = '2';
 
-// Security rules for the CMSC 128 Lab 1 To-Do List app.
+// Security rules for the CMSC 128 My Tasks app.
+//   Lab 3: user-based access control (who may touch which document).
+//   Lab 4: data validation (what a document may contain).
 //
 // WHY THIS FILE EXISTS
 // --------------------
 // Firestore config (API key, app ID) is public by design — it ships inside
 // every compiled copy of the app and cannot be hidden. These rules, not the
 // API key, are what actually control who may read and write the database.
-// That is why this file is committed while firebase_options.dart is not.
+// Google's servers check them on EVERY request, so a modified app — or someone
+// calling Firestore directly with a stolen document ID — cannot skip them.
+// This is the "backend" ownership check the Lab 3 brief asks for.
 //
 // To apply changes made here:
-//   firebase deploy --only firestore:rules
-// or paste the contents into Firebase Console -> Firestore Database -> Rules.
+//   firebase deploy --only firestore:rules --project jp-todo
+// To test them locally (needs Java):
+//   firebase emulators:exec --only firestore --project demo-my-tasks "npm --prefix rules-tests test"
+//
+// WHERE ARE THE PASSWORDS?
+// ------------------------
+// Not in Firestore. Accounts (UID, email, password hash) live in Firebase
+// Authentication. Firestore only sees the result: `request.auth` is filled in
+// from the signed-in user's ID token, and is null for signed-out requests.
+//
+// RULES ARE NOT FILTERS
+// ---------------------
+// For a query, Firestore checks that the rule would hold for EVERY document the
+// query could return. So the app must ask "tasks where ownerId == me"; asking
+// for all tasks is refused outright, even if some of them are yours.
+//
+// VALIDATION (Lab 4)
+// ------------------
+// Firestore has no schema of its own, so before Lab 4 an owner could write a
+// task whose title was a number, a 1 MB string, or any extra field. The app's
+// forms never do that, but a modified app or a direct API call could. One
+// malformed task in a SHARED list crashed the list for every member (see
+// rules-tests/pentest). The is*() functions below describe the only shapes
+// each collection accepts, and every create and update must match one.
 
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    // True when the signed-in user is the account `uid`.
+    function isUser(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    // A task, personal or shared. Matches lib/models/task.dart and the limits
+    // in lib/logic/validators.dart. createdAt and updatedAt are optional
+    // because the server fills them in.
+    function isValidTask(data) {
+      return data.keys().hasAll(['title', 'dueDate', 'priority', 'tag', 'isDone', 'ownerId'])
+          && data.keys().hasOnly(['title', 'dueDate', 'priority', 'tag', 'isDone', 'ownerId',
+                                  'createdAt', 'updatedAt'])
+          && data.title is string
+          && data.title.trim().size() > 0
+          && data.title.size() <= 100
+          && data.dueDate is timestamp
+          && data.priority in ['low', 'med', 'high']
+          && data.tag in ['school', 'personal', 'others']
+          && data.isDone is bool
+          && data.ownerId is string
+          && (!('createdAt' in data) || data.createdAt is timestamp)
+          && (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    // A shared list. 50 members is TaskList.maxMembers in the app.
+    function isValidList(data) {
+      return data.keys().hasAll(['name', 'ownerId', 'memberIds'])
+          && data.keys().hasOnly(['name', 'ownerId', 'memberIds', 'createdAt'])
+          && data.name is string
+          && data.name.trim().size() > 0
+          && data.name.size() <= 40
+          && data.ownerId is string
+          && data.memberIds is list
+          && data.memberIds.size() <= 50
+          && (!('createdAt' in data) || data.createdAt is timestamp);
+    }
+
+    // ---------------------------------------------------------------- users
+    // A small public profile per account, so members of a shared list can see
+    // each other's names. One document per account; the document ID is the UID.
+    match /users/{userId} {
+      allow get: if signedIn();            // read ONE profile, by its ID
+      allow list: if false;                // never list every profile
+      allow create, update: if isUser(userId)
+                            && request.resource.data.keys().hasOnly(['email', 'displayName'])
+                            && request.resource.data.email == request.auth.token.email
+                            && (request.resource.data.get('displayName', null) == null
+                                || (request.resource.data.displayName is string
+                                    && request.resource.data.displayName.size() <= 100));
+      allow delete: if false;
+    }
+
+    // --------------------------------------------------------------- emails
+    // Lookup table: an exact email -> that account's UID. Lets an owner add a
+    // member by email without being able to list everyone's email.
+    match /emails/{email} {
+      allow get: if signedIn();            // look up ONE exact email
+      allow list: if false;                // never list every email
+      allow create, update: if signedIn()
+                            && email == request.auth.token.email.lower()
+                            && request.resource.data.keys().hasOnly(['uid'])
+                            && request.resource.data.uid == request.auth.uid;
+      allow delete: if signedIn() && resource.data.uid == request.auth.uid;
+    }
+
+    // ------------------------------------------------------- personal tasks
+    // Every personal task stores its owner's UID in `ownerId`.
     match /tasks/{taskId} {
-      // Lab 1 has no user accounts yet, so every client is anonymous and the
-      // collection is intentionally open. This replaces Firebase's default
-      // "test mode" rules, which silently EXPIRE after 30 days and then deny
-      // every request — which would break the app with no code change.
-      //
-      // Assign 2 adds authentication and Assign 3 restricts each user to their
-      // own list. At that point this single line becomes:
-      //
-      //   allow read: if request.auth != null
-      //               && request.auth.uid == resource.data.ownerId;
-      //   allow create: if request.auth != null
-      //                 && request.auth.uid == request.resource.data.ownerId;
-      //   allow update, delete: if request.auth != null
-      //                         && request.auth.uid == resource.data.ownerId;
-      allow read, write: if true;
+      // Read or delete: only the task's owner. `resource` is the task as it is
+      // stored now, so a guessed or changed task ID still fails (no IDOR).
+      allow read, delete: if isUser(resource.data.ownerId);
+
+      // Create: only in your own name. `request.resource` is the task being written.
+      allow create: if isUser(request.resource.data.ownerId)
+                    && isValidTask(request.resource.data);
+
+      // Update: only the owner, and the owner can never be changed.
+      // `request.resource.data` is the WHOLE task after the update, so even a
+      // one-field update must leave a valid task behind.
+      allow update: if isUser(resource.data.ownerId)
+                    && request.resource.data.ownerId == resource.data.ownerId
+                    && isValidTask(request.resource.data);
+    }
+
+    // --------------------------------------------------------- shared lists
+    // `memberIds` holds the UID of every member, including the owner.
+    match /lists/{listId} {
+      allow read: if signedIn() && request.auth.uid in resource.data.memberIds;
+
+      // Create: in your own name, with yourself as a member.
+      allow create: if isUser(request.resource.data.ownerId)
+                    && request.auth.uid in request.resource.data.memberIds
+                    && isValidList(request.resource.data);
+
+      // Rename or change members: owner only. The owner can't hand the list
+      // away, and can't remove themselves from it.
+      allow update: if isUser(resource.data.ownerId)
+                    && request.resource.data.ownerId == resource.data.ownerId
+                    && request.auth.uid in request.resource.data.memberIds
+                    && isValidList(request.resource.data);
+
+      allow delete: if isUser(resource.data.ownerId);
+
+      // ------------------------------------------- tasks in a shared list
+      // Membership is checked against the parent list, read fresh with get()
+      // on every request — removing someone from the list cuts them off at once.
+      function isMember() {
+        return signedIn()
+            && request.auth.uid in get(/databases/$(database)/documents/lists/$(listId)).data.memberIds;
+      }
+
+      match /tasks/{taskId} {
+        allow read, delete: if isMember();
+
+        // `ownerId` records who created the task, and it must be the truth.
+        allow create: if isMember()
+                      && request.resource.data.ownerId == request.auth.uid
+                      && isValidTask(request.resource.data);
+
+        // Any member may edit (it's a collaborative list), but not rewrite who created it.
+        allow update: if isMember()
+                      && request.resource.data.ownerId == resource.data.ownerId
+                      && isValidTask(request.resource.data);
+      }
     }
 
     // Anything not matched above is denied. Firestore rules do not cascade,
