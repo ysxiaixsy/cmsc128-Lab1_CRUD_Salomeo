@@ -25,18 +25,35 @@ class TaskList {
   /// table": the rules let you see the list only if your UID is in here.
   final List<String> memberIds;
 
+  /// The most members a list may have. firestore.rules enforces the same
+  /// limit, so one list can't grow without bound.
+  static const int maxMembers = 50;
+
   final DateTime? createdAt;
 
   bool isOwnedBy(String uid) => ownerId == uid;
 
-  factory TaskList.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
-    final data = doc.data() ?? <String, dynamic>{};
+  /// "Just you" or "3 members". The menu and the title bar both show it, and
+  /// the title bar used to say "1 members".
+  String get membersLabel =>
+      memberIds.length == 1 ? 'Just you' : '${memberIds.length} members';
+
+  factory TaskList.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) =>
+      TaskList.fromMap(doc.id, doc.data() ?? const {});
+
+  /// Type-checks each field instead of casting, like Task.fromMap, so one
+  /// malformed list can't break everyone's menu.
+  factory TaskList.fromMap(String id, Map<String, dynamic> data) {
+    final name = data['name'];
+    final ownerId = data['ownerId'];
+    final memberIds = data['memberIds'];
+    final createdAt = data['createdAt'];
     return TaskList(
-      id: doc.id,
-      name: (data['name'] as String?) ?? '(untitled list)',
-      ownerId: (data['ownerId'] as String?) ?? '',
-      memberIds: List<String>.from(data['memberIds'] as List? ?? const []),
-      createdAt: (data['createdAt'] as Timestamp?)?.toDate(),
+      id: id,
+      name: name is String ? name : '(untitled list)',
+      ownerId: ownerId is String ? ownerId : '',
+      memberIds: memberIds is List ? memberIds.whereType<String>().toList() : [],
+      createdAt: createdAt is Timestamp ? createdAt.toDate() : null,
     );
   }
 }

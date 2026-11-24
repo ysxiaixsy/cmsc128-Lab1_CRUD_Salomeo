@@ -19,11 +19,13 @@ class UserProfile {
   String get label => nameToShow(displayName: displayName, email: email);
 
   factory UserProfile.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
-    final data = doc.data() ?? <String, dynamic>{};
+    final data = doc.data() ?? const <String, dynamic>{};
+    final email = data['email'];
+    final displayName = data['displayName'];
     return UserProfile(
       uid: doc.id,
-      email: data['email'] as String?,
-      displayName: data['displayName'] as String?,
+      email: email is String ? email : null,
+      displayName: displayName is String ? displayName : null,
     );
   }
 }

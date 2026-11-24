@@ -88,17 +88,28 @@ class Task {
   bool get isOverdue => !isDone && dueDate.isBefore(DateTime.now());
 
   /// READ: Firestore document -> Dart object.
-  factory Task.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
-    final data = doc.data() ?? <String, dynamic>{};
+  factory Task.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) =>
+      Task.fromMap(doc.id, doc.data() ?? const {});
+
+  /// Builds a task from a document's fields, checking each one's TYPE first.
+  ///
+  /// Until Lab 4 this used casts like `data['title'] as String?`. A cast
+  /// copes with a MISSING field but throws on a WRONG-typed one (a number
+  /// where text belongs), and one throw here failed the whole stream, so a
+  /// single bad document blanked the entire list for everyone who could see
+  /// it. Now a wrong-typed field gets the same safe default as a missing one.
+  /// firestore.rules also refuses such documents, so this is a second line of
+  /// defence for data written before the rules checked types.
+  factory Task.fromMap(String id, Map<String, dynamic> data) {
     return Task(
-      id: doc.id,
-      title: (data['title'] as String?) ?? '(untitled)',
-      dueDate: (data['dueDate'] as Timestamp?)?.toDate() ?? DateTime.now(),
-      priority: Priority.fromValue(data['priority'] as String?),
-      tag: TaskTag.fromValue(data['tag'] as String?),
-      isDone: (data['isDone'] as bool?) ?? false,
-      ownerId: (data['ownerId'] as String?) ?? '',
-      createdAt: (data['createdAt'] as Timestamp?)?.toDate(),
+      id: id,
+      title: _as<String>(data['title']) ?? '(untitled)',
+      dueDate: _as<Timestamp>(data['dueDate'])?.toDate() ?? DateTime.now(),
+      priority: Priority.fromValue(_as<String>(data['priority'])),
+      tag: TaskTag.fromValue(_as<String>(data['tag'])),
+      isDone: _as<bool>(data['isDone']) ?? false,
+      ownerId: _as<String>(data['ownerId']) ?? '',
+      createdAt: _as<Timestamp>(data['createdAt'])?.toDate(),
     );
   }
 
@@ -137,3 +148,7 @@ class Task {
     );
   }
 }
+
+/// [value] if it has type [T], otherwise null. Lets fromMap treat a
+/// wrong-typed field exactly like a missing one.
+T? _as<T>(Object? value) => value is T ? value : null;
